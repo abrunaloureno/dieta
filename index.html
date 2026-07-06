@@ -379,7 +379,7 @@
 
     <div class="card">
       <h3 style="margin-bottom:6px"><svg class="ic-svg ic-inline"><use href="#i-key"/></svg>Chave da IA</h3>
-      <div class="hint" style="margin-bottom:12px">Pra gerar cardápios e ler foto de cardápio, o app usa a API da Claude. Cole sua chave (fica salva só no seu celular).</div>
+      <div class="hint" style="margin-bottom:12px">Sem chave, as funções de IA rodam em <b>modo demonstração</b> (respostas de exemplo). Pra respostas reais e personalizadas, cole sua chave da Claude (fica salva só no seu celular).</div>
       <label class="field"><span class="cap">API key (sk-ant-...)</span><input type="password" id="p-apikey" placeholder="sk-ant-..."></label>
       <label class="field" style="margin:0"><span class="cap">Modelo</span>
         <select id="p-model">
@@ -513,12 +513,12 @@ function addMeal(){
 async function estimateKcal(){
   const nome=document.getElementById('m-nome').value.trim();
   if(!nome){ toast('Descreva a refeição primeiro'); return; }
-  if(!db.profile.apikey){ toast('Adicione a chave da IA no Perfil'); return; }
   const btn=document.getElementById('m-est'); const old=btn.innerHTML; btn.innerHTML='<span class="spin dark"></span>'; btn.disabled=true;
   try{
-    const r=await callAI(`Estime as calorias totais desta refeição. Responda APENAS um número inteiro (kcal), nada mais.\n\nRefeição: "${nome}"`);
-    const n=parseInt((r.match(/\d+/)||[])[0]);
-    if(n){ document.getElementById('m-kcal').value=n; toast('~'+n+' kcal estimado'); } else toast('Não consegui estimar');
+    let n;
+    if(isDemo()){ await demoWait(); n=mockKcal(nome); }
+    else { const r=await callAI(`Estime as calorias totais desta refeição. Responda APENAS um número inteiro (kcal), nada mais.\n\nRefeição: "${nome}"`); n=parseInt((r.match(/\d+/)||[])[0]); }
+    if(n){ document.getElementById('m-kcal').value=n; toast('~'+n+' kcal estimado'+(isDemo()?' (exemplo)':'')); } else toast('Não consegui estimar');
   }catch(e){ toast('Erro: '+e.message); }
   btn.innerHTML=old; btn.disabled=false;
 }
@@ -651,6 +651,45 @@ function onFile(e){
   rd.readAsDataURL(f);
 }
 
+/* ---- modo demonstração (sem chave de IA) ---- */
+function isDemo(){ return !db.profile.apikey; }
+function demoWait(){ return new Promise(r=>setTimeout(r,650)); }
+function mockKcal(t){
+  t=(t||'').toLowerCase(); let k=200, found=false;
+  const map=[['pizza',720],['hambúrg',600],['hamburg',600],['frango',300],['arroz',180],['feijão',110],['feijao',110],['salada',60],['batata-doce',180],['batata',210],['macarr',420],['ovo',80],['pão',150],['pao',150],['queijo',150],['refrigerante',140],['suco',110],['sorvete',260],['chocolate',210],['peixe',240],['tilápia',220],['tilapia',220],['carne',340],['bife',330],['sushi',460],['sopa',170],['tapioca',200],['fruta',90],['banana',100],['iogurte',120],['panqueca',280]];
+  for(const [w,v] of map){ if(t.includes(w)){ k+= found?Math.round(v*0.7):v; found=true; } }
+  if(/prato|porção|porcao|marmita/.test(t)) k+=120;
+  return Math.round(k/10)*10;
+}
+function mockDia(){
+  const m=+db.profile.meta||1800;
+  return JSON.stringify({pratos:[
+    {nome:'Café da manhã — Ovos + fruta',descricao:'2 ovos mexidos no azeite, 1 fatia de pão integral e uma fruta (banana ou mamão).',kcal:Math.round(m*0.20/10)*10},
+    {nome:'Almoço — Frango grelhado colorido',descricao:'Filé de frango grelhado no alho e limão, arroz, feijão, salada de folhas com tomate e brócolis no azeite.',kcal:Math.round(m*0.34/10)*10},
+    {nome:'Lanche — Iogurte com castanhas',descricao:'Iogurte natural com um punhado de castanhas e um fio de mel.',kcal:Math.round(m*0.13/10)*10},
+    {nome:'Jantar — Omelete de forno com legumes',descricao:'Omelete assada com abobrinha, cenoura e cheiro-verde, com uma saladinha do lado.',kcal:Math.round(m*0.25/10)*10}
+  ],dica:'Metade do prato sempre salada e legume — enche a barriga sem pesar nas calorias.'});
+}
+function mockCasa(ing){
+  const items=(ing||'').split(/[,;\n]/).map(s=>s.trim()).filter(Boolean);
+  const prot=items[0]||'frango'; const usa=items.slice(0,3).join(', ')||'o que você tem';
+  return JSON.stringify({pratos:[
+    {nome:'Refeição rápida e leve',descricao:'Refoga alho e cebola no azeite, junta a proteína ('+prot+') e finaliza com os legumes ('+usa+'). Tempera com limão, sal e ervas. Serve com uma folha verde do lado.',kcal:Math.round((+db.profile.meta||1800)*0.30/10)*10}
+  ],dica:'Usa primeiro o que está mais perto de estragar — menos desperdício, mais sabor.'});
+}
+function mockSemana(){
+  const dias=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+  const alm=['Frango grelhado, arroz, feijão e salada de folhas','Carne moída refogada, batata-doce assada e couve','Tilápia assada no limão, arroz e abobrinha grelhada','Sobrecoxa assada, purê leve e cenoura','Bife grelhado, mandioca cozida e vinagrete','Frango assado, legumes no forno e salada','Estrogonofe de frango leve com arroz'];
+  const jan=['Escondidinho leve de batata-doce','Omelete de forno com legumes','Almôndegas ao molho de tomate','Frango cremoso com requeijão light','Sopa de legumes com frango desfiado','Parmegiana de abobrinha assada','Wrap integral de frango e salada'];
+  let md='';
+  dias.forEach((d,i)=>{ md+='## '+d+'\n**Almoço:** '+alm[i]+'\n**Janta:** '+jan[i]+'\n\n'; });
+  md+='## Lista de compras\n- Frango, patinho e tilápia\n- Arroz, feijão, batata-doce e mandioca\n- Folhas, tomate, abobrinha, cenoura, couve e brócolis\n- Ovos, iogurte e requeijão light\n- Alho, cebola, limão, azeite e ervas';
+  return md;
+}
+function mockRestaurante(){
+  return '## Peça isso\n- **Grelhados com salada** — frango ou peixe grelhado com legumes ou salada é a aposta mais segura (~450 kcal).\n- **Executivo com proteína magra** — peça arroz e feijão em porção menor e reforça na salada.\n- **Moqueca ou ensopado** sem farofa e com pouco arroz cai bem e é gostoso.\n\n## Evita\n- Fritura, empanados e à parmegiana — parecem pouco mas somam fácil 800+ kcal.\n- Molho branco / quatro queijos e aquele couvert de pãozinho.\n\n*Exemplo do modo demonstração — com a IA ligada, o app lê a foto do seu cardápio de verdade.*';
+}
+
 function profileContext(){
   const p=db.profile; const day=getDay(todayKey());
   const eaten=day.refeicoes.reduce((s,m)=>s+(+m.kcal||0),0);
@@ -664,31 +703,40 @@ function profileContext(){
 }
 
 async function runGen(){
-  if(!db.profile.apikey){ toast('Adicione a chave da IA no Perfil'); go('perfil'); return; }
   const out=document.getElementById('gen-out');
-  out.innerHTML=`<div class="card" style="text-align:center;padding:26px"><span class="spin dark"></span><div class="small muted" style="margin-top:10px">Pensando no seu prato...</div></div>`;
+  // validações antes de começar
+  let ing='';
+  if(genMode==='casa'){ ing=val('g-ingredientes').trim(); if(!ing){ toast('Liste o que você tem'); return; } }
+  if(genMode==='restaurante' && !genImage){ toast('Tire a foto do cardápio'); return; }
+
+  const demo=isDemo();
+  out.innerHTML=`<div class="card" style="text-align:center;padding:26px"><span class="spin dark"></span><div class="small muted" style="margin-top:10px">${demo?'Preparando um exemplo...':'Pensando no seu prato...'}</div></div>`;
 
   try{
-    let text;
     if(genMode==='casa'){
-      const ing=val('g-ingredientes').trim();
-      if(!ing){ toast('Liste o que você tem'); out.innerHTML=''; return; }
-      text=await callAI(`${profileContext()}\n\nA pessoa tem em casa: ${ing}.\nMonte UMA refeição gostosa e leve usando principalmente esses ingredientes, que caiba nas calorias restantes de hoje.\n\nResponda em JSON válido, sem texto fora do JSON:\n{"pratos":[{"nome":"","descricao":"como fazer, curtinho","kcal":0}],"dica":"uma dica curta"}`);
+      const text = demo ? (await demoWait(), mockCasa(ing)) : await callAI(`${profileContext()}\n\nA pessoa tem em casa: ${ing}.\nMonte UMA refeição gostosa e leve usando principalmente esses ingredientes, que caiba nas calorias restantes de hoje.\n\nResponda em JSON válido, sem texto fora do JSON:\n{"pratos":[{"nome":"","descricao":"como fazer, curtinho","kcal":0}],"dica":"uma dica curta"}`);
       renderDishes(text,'Refeição pra agora');
     } else if(genMode==='dia'){
-      text=await callAI(`${profileContext()}\n\nMonte um cardápio de HOJE (café da manhã, almoço, lanche e jantar) que some perto da meta diária de calorias, leve e gostoso.\n\nResponda em JSON válido, sem texto fora do JSON:\n{"pratos":[{"nome":"Café da manhã — ...","descricao":"","kcal":0},{"nome":"Almoço — ...","descricao":"","kcal":0},{"nome":"Lanche — ...","descricao":"","kcal":0},{"nome":"Jantar — ...","descricao":"","kcal":0}],"dica":""}`);
+      const text = demo ? (await demoWait(), mockDia()) : await callAI(`${profileContext()}\n\nMonte um cardápio de HOJE (café da manhã, almoço, lanche e jantar) que some perto da meta diária de calorias, leve e gostoso.\n\nResponda em JSON válido, sem texto fora do JSON:\n{"pratos":[{"nome":"Café da manhã — ...","descricao":"","kcal":0},{"nome":"Almoço — ...","descricao":"","kcal":0},{"nome":"Lanche — ...","descricao":"","kcal":0},{"nome":"Jantar — ...","descricao":"","kcal":0}],"dica":""}`);
       renderDishes(text,'Cardápio de hoje');
     } else if(genMode==='semana'){
-      text=await callAI(`${profileContext()}\n\nMonte um cardápio semanal (segunda a domingo) com almoço e jantar leve pra cada dia, gostoso e prático, respeitando a meta e as preferências. Priorize pratos que esquentam bem e dá pra adiantar.\n\nFormate em markdown: use "## Segunda", "## Terça" etc, e dentro use **Almoço:** e **Janta:** em uma linha cada. No final, um "## Lista de compras" curta.`);
+      const text = demo ? (await demoWait(), mockSemana()) : await callAI(`${profileContext()}\n\nMonte um cardápio semanal (segunda a domingo) com almoço e jantar leve pra cada dia, gostoso e prático, respeitando a meta e as preferências. Priorize pratos que esquentam bem e dá pra adiantar.\n\nFormate em markdown: use "## Segunda", "## Terça" etc, e dentro use **Almoço:** e **Janta:** em uma linha cada. No final, um "## Lista de compras" curta.`);
       renderMarkdown(text,'Cardápio da semana');
     } else if(genMode==='restaurante'){
-      if(!genImage){ toast('Tire a foto do cardápio'); out.innerHTML=''; return; }
-      text=await callAI(`${profileContext()}\n\nEssa é a foto do cardápio de um restaurante onde estou agora. Considerando meu objetivo e as calorias que ainda tenho pra hoje, me diga o que eu deveria pedir. Sugira 2 ou 3 opções do cardápio da foto, com o porquê de cada uma e uma estimativa de calorias. Se algo for uma armadilha (parece leve mas não é), me avise.\n\nFormate em markdown com "## Peça isso" e "## Evita" se fizer sentido. Seja direta e prática.`, genImage);
+      const text = demo ? (await demoWait(), mockRestaurante()) : await callAI(`${profileContext()}\n\nEssa é a foto do cardápio de um restaurante onde estou agora. Considerando meu objetivo e as calorias que ainda tenho pra hoje, me diga o que eu deveria pedir. Sugira 2 ou 3 opções do cardápio da foto, com o porquê de cada uma e uma estimativa de calorias. Se algo for uma armadilha (parece leve mas não é), me avise.\n\nFormate em markdown com "## Peça isso" e "## Evita" se fizer sentido. Seja direta e prática.`, genImage);
       renderMarkdown(text,'No restaurante');
     }
+    if(demo) markDemo();
   }catch(e){
     out.innerHTML=`<div class="card"><b style="color:var(--terra)">Ops.</b> ${esc(e.message)}<div class="hint">Confira a chave da IA no Perfil e sua conexão.</div></div>`;
   }
+}
+function markDemo(){
+  const out=document.getElementById('gen-out');
+  const b=document.createElement('div');
+  b.className='hint'; b.style.marginTop='4px';
+  b.innerHTML=ic('sparkles')+' <b>Modo demonstração</b> — resposta de exemplo. Ligue a IA no Perfil pra respostas de verdade, personalizadas pra você.';
+  out.appendChild(b);
 }
 
 function renderDishes(raw,title){
